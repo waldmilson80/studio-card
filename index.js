@@ -25,25 +25,57 @@ async function processQueue() {
   }
 
   isProcessingQueue = false;
-  // Aguarda 3 segundos antes de processar o próximo card para evitar sobrecarga
   setTimeout(processQueue, 3000);
 }
 // ============================================================================
+
+function decodificarEntidadesHTML(texto) {
+  if (!texto) return "";
+  const mapaEntidades = {
+    '&aacute;': 'á', '&Aacute;': 'Á',
+    '&agrave;': 'à', '&Agrave;': 'À',
+    '&acirc;': 'â', '&Acirc;': 'Â',
+    '&atilde;': 'ã', '&Atilde;': 'Ã',
+    '&eacute;': 'é', '&Eacute;': 'É',
+    '&ecirc;': 'ê', '&Ecirc;': 'Ê',
+    '&iacute;': 'í', '&Iacute;': 'Í',
+    '&oacute;': 'ó', '&Oacute;': 'Ó',
+    '&ocirc;': 'ô', '&Ocirc;': 'Ô',
+    '&otilde;': 'õ', '&Otilde;': 'Õ',
+    '&uacute;': 'ú', '&Uacute;': 'Ú',
+    '&uuml;': 'ü', '&Uuml;': 'Ü',
+    '&ccedil;': 'ç', '&Ccedil;': 'Ç',
+    '&ndash;': '-', '&mdash;': '—',
+    '&quot;': '"', '&apos;': "'",
+    '&amp;': '&', '&nbsp;': ' ',
+    '&laquo;': '«', '&raquo;': '»',
+    '&ordm;': 'º', '&ordf;': 'ª'
+  };
+
+  return texto
+    .replace(/&[a-zA-Z]+;/g, match => mapaEntidades[match] || match)
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(dec))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+}
 
 function limparTextoLixo(str) {
   if (!str) return "";
   let limpo = str
     .replace(/<!\[CDATA\[/gi, '')
     .replace(/\]\]>/gi, '')
-    .replace(/<[^>]*>?/gm, ' ')
-    // Decodifica entidades HTML que escapam do RSS (ex: &#8211;)
-    .replace(/&#8211;|&ndash;/gi, '-')
-    .replace(/&#8212;|&mdash;/gi, '—')
-    .replace(/&#8220;|&#8221;|&quot;/gi, '"')
-    .replace(/&#8216;|&#8217;|&#39;/gi, "'")
-    .replace(/&amp;/gi, '&')
-    // Junta a primeira letra caso venha separada pela capitular (ex: "F esta" -> "Festa")
+    // Junta capitular HTML antes de remover tags (ex: <span>P</span>ágina -> Página)
+    .replace(/<span[^>]*>\s*([A-ZÀ-Ú])\s*<\/span>\s*([a-zà-ú])/gi, '$1$2')
+    .replace(/<[^>]*>?/gm, ' ');
+
+  limpo = decodificarEntidadesHTML(limpo);
+
+  limpo = limpo
+    .replace(/\s+/g, ' ')
+    .trim()
+    // Junta a primeira letra caso ainda venha separada (ex: "P ágina" -> "Página", "C omitê" -> "Comitê")
     .replace(/^([A-ZÀ-Ú])\s+([a-zà-ú])/g, '$1$2')
+    // Remove migalhas de pão como "Página Inicial Saúde", "Página Inicial Política", etc.
+    .replace(/^Página Inicial\s+(?:Saúde|Política|Esportes|Cidades|Goiás|Economia|Brasil|Mundo|Segurança|Cultura|Geral|Notícias)?\s*/i, '')
     // Remove blocos de navegação e menus capturados do Diário de Goiás e outros portais
     .replace(/Ir Para o Conteúdo[\s\S]*?(?:Whatsapp|Twitter|Facebook|Compartilhe)/gi, '')
     .replace(/Ir Para o Conteúdo[\s\S]*?Colunas e Blogs/gi, '')
@@ -52,7 +84,60 @@ function limparTextoLixo(str) {
     .replace(/\s*[-|–—]\s*(G1|Jornal Opção|Diário de Goiás|Badiinho|Zap Catalão|Portal Catalão|Blog da Verdade|Diante do Fato|SD News|TV Sudeste|Metrópoles|Poder360|O Antagonista).*$/gi, '')
     .replace(/\s+/g, ' ')
     .trim();
+
   return limpo;
+}
+
+function gerarHashtagsDinamicas(titulo, texto) {
+  const base = `${titulo} ${texto}`.toLowerCase();
+  const tags = [];
+
+  const regras = [
+    { regex: /\bcatal[ãa]o\b/, tag: '#Catalao' },
+    { regex: /\bouvidor\b/, tag: '#Ouvidor' },
+    { regex: /\bgoiandira\b/, tag: '#Goiandira' },
+    { regex: /\bipameri\b/, tag: '#Ipameri' },
+    { regex: /\bgoi[âa]nia\b/, tag: '#Goiania' },
+    { regex: /\bgoi[áa]s\b|\bdaniel vilela\b|\bcaiado\b/, tag: '#Goias' },
+    { regex: /\bdiabetes\b|\bglicose\b|\bsa[úu]de\b|\bhospital\b|\bsus\b/, tag: '#Saude' },
+    { regex: /\bviol[êe]ncia contra a mulher\b|\bmulher\b|\bfeminic[íi]dio\b/, tag: '#ProtecaoAMulher' },
+    { regex: /\bseguran[çc]a\b|\bpol[íi]cia\b|\bpm\b|\bcrime\b/, tag: '#SegurancaPublica' },
+    { regex: /\bvila nova\b|\bgoi[áa]s esporte\b|\batl[ée]tico\b|\bcrac\b|\bfutebol\b|\besporte/, tag: '#Esporte' },
+    { regex: /\beduca[çc][ãa]o\b|\bescola\b|\buniversidade\b|\bufcat\b/, tag: '#Educacao' },
+    { regex: /\beconomia\b|\bemprego\b|\bagroneg[óo]cio\b/, tag: '#Economia' },
+    { regex: /\bpol[íi]tica\b|\bc[âa]mara\b|\bprefeitura\b|\bgoverno\b/, tag: '#Politica' }
+  ];
+
+  for (const r of regras) {
+    if (r.regex.test(base) && !tags.includes(r.tag)) {
+      tags.push(r.tag);
+      if (tags.length === 2) break;
+    }
+  }
+
+  // Se encontrou menos de 2 temáticas, extrai palavras-chave relevantes do título
+  if (tags.length < 2) {
+    const stopwords = new Set(['para', 'com', 'sem', 'sobre', 'entre', 'após', 'apos', 'pelo', 'pela', 'nos', 'nas', 'dos', 'das', 'que', 'uma', 'como', 'mais', 'terá', 'tera', 'será', 'sera', 'diz', 'afirma', 'anuncia', 'confira', 'veja', 'novo', 'nova']);
+    const palavras = titulo
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z\s]/g, ' ')
+      .split(/\s+/)
+      .filter(p => p.length >= 5 && !stopwords.has(p.toLowerCase()));
+
+    for (const p of palavras) {
+      const tagFormatada = '#' + p.charAt(0).toUpperCase() + p.slice(1).toLowerCase();
+      if (!tags.includes(tagFormatada) && tagFormatada !== '#Centralgoiano' && tagFormatada !== '#Noticias') {
+        tags.push(tagFormatada);
+        if (tags.length === 2) break;
+      }
+    }
+  }
+
+  while (tags.length < 2) {
+    tags.push(tags.includes('#Atualidades') ? '#Informacao' : '#Atualidades');
+  }
+
+  return `#CentralGoiano #Noticias ${tags[0]} ${tags[1]}`;
 }
 
 function formatarSubtituloInteligente(texto, limiteMax = 130) {
@@ -73,8 +158,7 @@ function extrairApenasLegenda(textoBruto) {
   if (match && match[1].trim()) {
     return match[1].trim();
   }
-  let limpo = textoBruto.replace(/<\/?legenda>/gi, '').trim();
-  return limpo;
+  return textoBruto.replace(/<\/?legenda>/gi, '').trim();
 }
 
 function gerarFallbackEquilibrado(tituloLimpo, textoBaseMateria) {
@@ -101,8 +185,9 @@ function gerarFallbackEquilibrado(tituloLimpo, textoBaseMateria) {
   if (atual && paragrafos.length < 4) paragrafos.push(atual);
 
   let corpo = paragrafos.length > 0 ? paragrafos.join("\n\n") : tituloLimpo;
+  const hashtags = gerarHashtagsDinamicas(tituloLimpo, textoBaseMateria);
 
-  return `${corpo}\n\nPara mais informações, acesse: www.centralgoiano.com.br\n\nTem uma informação ou vídeo exclusivo? Envie para o Central Goiano pelo WhatsApp (64) 9 8179-1016.\n\n#CentralGoiano #Noticias`;
+  return `${corpo}\n\nPara mais informações, acesse: www.centralgoiano.com.br\n\nTem uma informação ou vídeo exclusivo? Envie para o Central Goiano pelo WhatsApp (64) 9 8179-1016.\n\n${hashtags}`;
 }
 
 async function gerarLegendaGeminiOficial(tituloLimpo, textoCompletoMateria, apiKeyGemini) {
@@ -123,21 +208,21 @@ async function gerarLegendaGeminiOficial(tituloLimpo, textoCompletoMateria, apiK
     textoSemTituloDuplicado = textoSemTituloDuplicado.slice(tituloLimpo.length).trim();
   }
 
-  const prompt = `Reescreva a notícia abaixo como uma legenda completa e equilibrada para o Instagram do portal Central Goiano, com base estrita nos fatos da matéria, sem inventar informações e ignorando qualquer lixo de menu de site (como "Ir Para o Conteúdo", "Assine", "Foto:", "Colunas e Blogs", datas soltas ou nomes de redes sociais).
+  const prompt = `Reescreva a notícia abaixo como uma legenda completa e equilibrada para o Instagram do portal Central Goiano, com base estrita nos fatos da matéria, sem inventar informações e ignorando qualquer lixo de menu de site.
 
 DIRETRIZES DE ESTILO E ESTRUTURA:
 1. Tom estritamente jornalístico, formal, sóbrio e informativo.
 2. NÃO utilize emojis.
 3. NÃO repita o título isolado na primeira linha; comece direto no primeiro parágrafo contextualizando a notícia.
 4. Escreva entre 4 e 5 parágrafos bem desenvolvidos e equilibrados (entre 900 e 1.400 caracteres no total do texto principal), com início, meio e conclusão completos — NUNCA corte o texto no meio e NUNCA use reticências ("...").
-5. Adicione duas hashtags correspondentes ao tema específico da matéria logo após #Noticias.
+5. Substitua [Hashtag1] e [Hashtag2] por duas hashtags reais e específicas sobre o tema/local da matéria (ex: #Saude #Diabetes ou #Goias #Seguranca).
 
-ESTRUTURA OBRIGATÓRIA DO RODAPÉ (coloque exatamente este bloco ao final, sem alterar uma vírgula):
+ESTRUTURA OBRIGATÓRIA DO RODAPÉ (coloque exatamente este bloco ao final):
 Para mais informações, acesse: www.centralgoiano.com.br
 
 Tem uma informação ou vídeo exclusivo? Envie para o Central Goiano pelo WhatsApp (64) 9 8179-1016.
 
-#CentralGoiano #Noticias #Hashtag1 #Hashtag2
+#CentralGoiano #Noticias [Hashtag1] [Hashtag2]
 
 REGRA OBRIGATÓRIA DE SAÍDA:
 Coloque o texto final da legenda ESTRITAMENTE dentro das tags <legenda> e </legenda>. Não escreva nada fora delas.
@@ -341,13 +426,11 @@ app.post('/gerar-card', (req, res) => {
     });
   }
 
-  // Responde IMEDIATAMENTE ao Apps Script
   res.json({
     sucesso: true,
     mensagem: "Processamento enfileirado com sucesso."
   });
 
-  // Adiciona o pedido à fila de execução sequencial
   queue.push({
     body: req.body,
     protocol: req.protocol,
@@ -357,7 +440,6 @@ app.post('/gerar-card', (req, res) => {
   processQueue();
 });
 
-// Apenas a rota GET adicionada para o UptimeRobot manter o Render acordado
 app.get('/', (req, res) => {
   res.status(200).send("OK");
 });
