@@ -25,6 +25,7 @@ async function processQueue() {
   }
 
   isProcessingQueue = false;
+  // Aguarda 3 segundos antes de processar o próximo card para evitar sobrecarga
   setTimeout(processQueue, 3000);
 }
 // ============================================================================
@@ -199,8 +200,9 @@ async function gerarLegendaGeminiOficial(tituloLimpo, textoCompletoMateria, apiK
   const modelos = [
     'gemini-3.8-flash',
     'gemini-3.5-flash-lite',
+    'gemini-3.6-flash',
     'gemini-4-hydrogen',
-    'gemini-3.6-flash'
+    'gemini-3.8-pro'
   ];
 
   let textoSemTituloDuplicado = textoCompletoMateria;
@@ -257,6 +259,7 @@ Conteúdo da Matéria: ${textoSemTituloDuplicado.substring(0, 4500)}`;
 
       if (!response.ok) {
         console.error(`⚠️ Falha no modelo ${modelo} (Status ${response.status}):`, JSON.stringify(data.error || data));
+        await new Promise(r => setTimeout(r, 2000));
         continue;
       }
 
@@ -270,6 +273,7 @@ Conteúdo da Matéria: ${textoSemTituloDuplicado.substring(0, 4500)}`;
       }
     } catch (err) {
       console.error(`❌ Erro de rede ao chamar ${modelo}:`, err.message);
+      await new Promise(r => setTimeout(r, 2000));
     }
   }
 
@@ -426,11 +430,13 @@ app.post('/gerar-card', (req, res) => {
     });
   }
 
+  // Responde IMEDIATAMENTE ao Apps Script
   res.json({
     sucesso: true,
     mensagem: "Processamento enfileirado com sucesso."
   });
 
+  // Adiciona o pedido à fila de execução sequencial
   queue.push({
     body: req.body,
     protocol: req.protocol,
@@ -440,6 +446,7 @@ app.post('/gerar-card', (req, res) => {
   processQueue();
 });
 
+// Rota GET para o UptimeRobot manter o Render acordado
 app.get('/', (req, res) => {
   res.status(200).send("OK");
 });
