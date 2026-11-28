@@ -193,7 +193,6 @@ async function gerarLegendaGeminiOficial(tituloLimpo, textoCompletoMateria, apiK
     return "";
   }
 
-  // Modelos rápidos primeiro para evitar gasto de tokens em raciocínio longo
   const modelos = [
     'gemini-3.5-flash-lite',
     'gemini-3.8-flash',
@@ -232,7 +231,6 @@ Conteúdo da Matéria: ${textoSemTituloDuplicado.substring(0, 4500)}`;
     try {
       const URL_API = `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent?key=${apiKeyGemini}`;
 
-      // Desativa o "thinking" interno nos modelos que suportam para não consumir os tokens da resposta
       const genConfig = {
         temperature: 0.2,
         maxOutputTokens: 8192
@@ -271,7 +269,6 @@ Conteúdo da Matéria: ${textoSemTituloDuplicado.substring(0, 4500)}`;
         let textoBruto = candidate.content.parts.map(p => p.text || "").join("");
         let resultado = extrairApenasLegenda(textoBruto);
 
-        // Valida se a legenda veio completa (com o rodapé obrigatório) e não foi cortada no meio
         const temRodapeCompleto = resultado.includes("www.centralgoiano.com.br") && resultado.includes("#CentralGoiano");
 
         if (finishReason === "MAX_TOKENS" || !temRodapeCompleto) {
@@ -397,31 +394,54 @@ async function processarCardEInstagramEmSegundoPlano(reqBody, protocol, host) {
       legendaFinal = gerarFallbackEquilibrado(tituloLimpo, textoBaseMateria);
     }
 
-    if (IG_ACCESS_TOKEN && IG_USER_ID) {
-      const mediaUrl = `https://graph.facebook.com/v18.0/${IG_USER_ID}/media`;
-      const resMedia = await fetch(mediaUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          image_url: publicImageUrl,
-          caption: legendaFinal,
-          access_token: IG_ACCESS_TOKEN
-        })
-      });
-      const dataMedia = await resMedia.json();
+    if (!IG_ACCESS_TOKEN || !IG_USER_ID) {
+      console.error("❌ ERRO: INSTAGRAM_ACCESS_TOKEN ou INSTAGRAM_ACCOUNT_ID não configurados no Render!");
+      return;
+    }
 
-      if (dataMedia.id) {
-        const creationId = dataMedia.id;
-        await new Promise(r => setTimeout(r, 4000));
+    const mediaUrl = `https://graph.facebook.com/v18.0/${IG_USER_ID}/media`;
+    const resMedia = await fetch(mediaUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        image_url: publicImageUrl,
+        caption: legendaFinal,
+        access_token: IG_ACCESS_TOKEN
+      })
+    });
+    const dataMedia = await resMedia.json();
 
-        const publishUrl = `https://graph.facebook.com/v18.0/${IG_USER_ID}/media_publish`;
-        await fetch(publishUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ creation_id: creationId, access_token: IG_ACCESS_TOKEN })
-        });
-        console.log("🎉 Publicado com Sucesso no Instagram!");
+    if (!dataMedia.id) {
+      console.error("❌ Erro ao criar contêiner no Instagram:", JSON.stringify(dataMedia));
+      return;
+    }
+
+    const creationId = dataMedia.id;
+
+    // Aguarda a Meta processar a imagem antes de publicar (até 25 segundos)
+    for (let tentativa = 1; tentativa <= 5; tentativa++) {
+      await new Promise(r => setTimeout(r, 5000));
+      const statusRes = await fetch(`https://graph.facebook.com/v18.0/${creationId}?fields=status_code&access_token=${IG_ACCESS_TOKEN}`);
+      const statusData = await statusRes.json();
+      if (statusData.status_code === 'FINISHED') break;
+      if (statusData.status_code === 'ERROR') {
+        console.error("❌ Meta falhou ao processar a imagem:", JSON.stringify(statusData));
+        return;
       }
+    }
+
+    const publishUrl = `https://graph.facebook.com/v18.0/${IG_USER_ID}/media_publish`;
+    const resPublish = await fetch(publishUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ creation_id: creationId, access_token: IG_ACCESS_TOKEN })
+    });
+    const dataPublish = await resPublish.json();
+
+    if (dataPublish.id) {
+      console.log(`🎉 Publicado com Sucesso no Instagram! Post ID: ${dataPublish.id}`);
+    } else {
+      console.error("❌ Instagram recusou a publicação (media_publish):", JSON.stringify(dataPublish));
     }
   } catch (err) {
     if (browser) await browser.close();
