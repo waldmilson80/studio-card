@@ -58,6 +58,16 @@ function decodificarEntidadesHTML(texto) {
     .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
 }
 
+function escaparHTML(str) {
+  if (!str) return "";
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function limparTextoLixo(str) {
   if (!str) return "";
   let limpo = str
@@ -185,6 +195,94 @@ function gerarFallbackEquilibrado(tituloLimpo, textoBaseMateria) {
   const hashtags = gerarHashtagsDinamicas(tituloLimpo, textoBaseMateria);
 
   return `${corpo}\n\nPara mais informações, acesse: www.centralgoiano.com.br\n\nTem uma informação ou vídeo exclusivo? Envie para o Central Goiano pelo WhatsApp (64) 9 8179-1016.\n\n${hashtags}`;
+}
+
+function salvarPaginaPreview(timestamp, protocol, host, tituloLimpo, publicImageUrl, legendaFinal, statusInstagram) {
+  const previewFileName = `preview-${timestamp}.html`;
+  const previewFilePath = path.join('/tmp', previewFileName);
+  const previewUrl = `${protocol}://${host}/temp/${previewFileName}`;
+
+  const corStatus = statusInstagram.startsWith("PUBLICADO") ? "#16a34a" : "#dc2626";
+  const dataHora = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+
+  const htmlPreview = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Preview CGN - ${escaparHTML(tituloLimpo)}</title>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #0d0d0d; color: #f5f5f5; font-family: 'Poppins', sans-serif; display: flex; justify-content: center; padding: 24px 16px; }
+    .container { width: 100%; max-width: 920px; background: #161616; border: 1px solid #2a2a2a; border-radius: 16px; overflow: hidden; box-shadow: 0 12px 32px rgba(0,0,0,0.6); }
+    .topbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px; background: #1e1e1e; border-bottom: 1px solid #2a2a2a; }
+    .badge { padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; background: ${corStatus}; color: #fff; }
+    .meta { font-size: 12px; color: #a3a3a3; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; }
+    @media (max-width: 780px) { .grid { grid-template-columns: 1fr; } }
+    .col-img { background: #000; display: flex; align-items: center; justify-content: center; border-right: 1px solid #2a2a2a; }
+    .col-img img { width: 100%; height: auto; display: block; }
+    .col-text { padding: 20px; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; }
+    .header-ig { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid #2a2a2a; }
+    .avatar { width: 34px; height: 34px; border-radius: 50%; background: #e30613; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; }
+    .caption { white-space: pre-wrap; font-size: 14px; line-height: 1.55; color: #e5e5e5; max-height: 460px; overflow-y: auto; }
+    .actions { display: flex; gap: 10px; padding-top: 12px; border-top: 1px solid #2a2a2a; }
+    button, a.btn { flex: 1; padding: 10px 14px; border-radius: 10px; border: none; font-family: inherit; font-weight: 600; font-size: 13px; cursor: pointer; text-align: center; text-decoration: none; }
+    .btn-copy { background: #e30613; color: #fff; }
+    .btn-list { background: #262626; color: #fff; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="topbar">
+      <div><strong>centralgoiano</strong> <span class="meta">• ${dataHora}</span></div>
+      <span class="badge">${escaparHTML(statusInstagram)}</span>
+    </div>
+    <div class="grid">
+      <div class="col-img">
+        <img src="${escaparHTML(publicImageUrl)}" alt="Card gerado" />
+      </div>
+      <div class="col-text">
+        <div>
+          <div class="header-ig">
+            <div class="avatar">CGN</div>
+            <div><strong>centralgoiano</strong><div class="meta">${legendaFinal.length} caracteres</div></div>
+          </div>
+          <div id="legendaTexto" class="caption" style="margin-top: 14px;">${escaparHTML(legendaFinal)}</div>
+        </div>
+        <div class="actions">
+          <button class="btn-copy" onclick="navigator.clipboard.writeText(document.getElementById('legendaTexto').innerText); this.innerText='Legenda copiada!'">Copiar Legenda</button>
+          <a class="btn btn-list" href="${protocol}://${host}/previews">Ver Todos Previews</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+
+  fs.writeFileSync(previewFilePath, htmlPreview, 'utf8');
+
+  // Salva também um registro JSON leve para a página índice /previews
+  const indexLogPath = path.join('/tmp', 'previews-index.json');
+  let lista = [];
+  try {
+    if (fs.existsSync(indexLogPath)) {
+      lista = JSON.parse(fs.readFileSync(indexLogPath, 'utf8'));
+    }
+  } catch (e) {}
+
+  lista.unshift({
+    titulo: tituloLimpo,
+    previewUrl,
+    imageUrl: publicImageUrl,
+    status: statusInstagram,
+    dataHora
+  });
+  lista = lista.slice(0, 20);
+  fs.writeFileSync(indexLogPath, JSON.stringify(lista, null, 2), 'utf8');
+
+  return previewUrl;
 }
 
 async function gerarLegendaGeminiOficial(tituloLimpo, textoCompletoMateria, apiKeyGemini) {
@@ -381,7 +479,8 @@ async function processarCardEInstagramEmSegundoPlano(reqBody, protocol, host) {
     const imageBuffer = await page.screenshot({ type: 'png' });
     await browser.close();
 
-    const fileName = `card-${Date.now()}.png`;
+    const timestamp = Date.now();
+    const fileName = `card-${timestamp}.png`;
     const tempFilePath = path.join('/tmp', fileName);
     fs.writeFileSync(tempFilePath, imageBuffer);
     const publicImageUrl = `${protocol}://${host}/temp/${fileName}`;
@@ -394,60 +493,118 @@ async function processarCardEInstagramEmSegundoPlano(reqBody, protocol, host) {
       legendaFinal = gerarFallbackEquilibrado(tituloLimpo, textoBaseMateria);
     }
 
+    let statusInstagram = "NÃO CONFIGURADO";
+
     if (!IG_ACCESS_TOKEN || !IG_USER_ID) {
       console.error("❌ ERRO: INSTAGRAM_ACCESS_TOKEN ou INSTAGRAM_ACCOUNT_ID não configurados no Render!");
-      return;
-    }
+      statusInstagram = "ERRO: Credenciais IG ausentes no Render";
+    } else {
+      const mediaUrl = `https://graph.facebook.com/v18.0/${IG_USER_ID}/media`;
+      const resMedia = await fetch(mediaUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          image_url: publicImageUrl,
+          caption: legendaFinal,
+          access_token: IG_ACCESS_TOKEN
+        })
+      });
+      const dataMedia = await resMedia.json();
 
-    const mediaUrl = `https://graph.facebook.com/v18.0/${IG_USER_ID}/media`;
-    const resMedia = await fetch(mediaUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        image_url: publicImageUrl,
-        caption: legendaFinal,
-        access_token: IG_ACCESS_TOKEN
-      })
-    });
-    const dataMedia = await resMedia.json();
+      if (!dataMedia.id) {
+        console.error("❌ Erro ao criar contêiner no Instagram:", JSON.stringify(dataMedia));
+        statusInstagram = `FALHA CONTAINER: ${dataMedia.error ? dataMedia.error.message : 'Erro desconhecido'}`;
+      } else {
+        const creationId = dataMedia.id;
+        let containerPronto = false;
 
-    if (!dataMedia.id) {
-      console.error("❌ Erro ao criar contêiner no Instagram:", JSON.stringify(dataMedia));
-      return;
-    }
+        for (let tentativa = 1; tentativa <= 5; tentativa++) {
+          await new Promise(r => setTimeout(r, 5000));
+          const statusRes = await fetch(`https://graph.facebook.com/v18.0/${creationId}?fields=status_code&access_token=${IG_ACCESS_TOKEN}`);
+          const statusData = await statusRes.json();
+          if (statusData.status_code === 'FINISHED') {
+            containerPronto = true;
+            break;
+          }
+          if (statusData.status_code === 'ERROR') {
+            console.error("❌ Meta falhou ao processar a imagem:", JSON.stringify(statusData));
+            statusInstagram = "FALHA META: Erro ao processar imagem";
+            break;
+          }
+        }
 
-    const creationId = dataMedia.id;
+        if (containerPronto || !statusInstagram.startsWith("FALHA")) {
+          const publishUrl = `https://graph.facebook.com/v18.0/${IG_USER_ID}/media_publish`;
+          const resPublish = await fetch(publishUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ creation_id: creationId, access_token: IG_ACCESS_TOKEN })
+          });
+          const dataPublish = await resPublish.json();
 
-    // Aguarda a Meta processar a imagem antes de publicar (até 25 segundos)
-    for (let tentativa = 1; tentativa <= 5; tentativa++) {
-      await new Promise(r => setTimeout(r, 5000));
-      const statusRes = await fetch(`https://graph.facebook.com/v18.0/${creationId}?fields=status_code&access_token=${IG_ACCESS_TOKEN}`);
-      const statusData = await statusRes.json();
-      if (statusData.status_code === 'FINISHED') break;
-      if (statusData.status_code === 'ERROR') {
-        console.error("❌ Meta falhou ao processar a imagem:", JSON.stringify(statusData));
-        return;
+          if (dataPublish.id) {
+            statusInstagram = `PUBLICADO (ID: ${dataPublish.id})`;
+            console.log(`🎉 Publicado com Sucesso no Instagram! Post ID: ${dataPublish.id}`);
+          } else {
+            const msgErro = dataPublish.error ? dataPublish.error.message : JSON.stringify(dataPublish);
+            statusInstagram = `RECUSADO PELO IG: ${msgErro}`;
+            console.error("❌ Instagram recusou a publicação (media_publish):", JSON.stringify(dataPublish));
+          }
+        }
       }
     }
 
-    const publishUrl = `https://graph.facebook.com/v18.0/${IG_USER_ID}/media_publish`;
-    const resPublish = await fetch(publishUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ creation_id: creationId, access_token: IG_ACCESS_TOKEN })
-    });
-    const dataPublish = await resPublish.json();
+    const linkPreview = salvarPaginaPreview(timestamp, protocol, host, tituloLimpo, publicImageUrl, legendaFinal, statusInstagram);
+    console.log(`🔗 PREVIEW DISPONÍVEL EM: ${linkPreview}`);
 
-    if (dataPublish.id) {
-      console.log(`🎉 Publicado com Sucesso no Instagram! Post ID: ${dataPublish.id}`);
-    } else {
-      console.error("❌ Instagram recusou a publicação (media_publish):", JSON.stringify(dataPublish));
-    }
   } catch (err) {
     if (browser) await browser.close();
     console.error("❌ Erro no processamento em segundo plano:", err);
   }
 }
+
+// Painel com os últimos 20 previews gerados (sucesso ou falha)
+app.get('/previews', (req, res) => {
+  const indexLogPath = path.join('/tmp', 'previews-index.json');
+  let lista = [];
+  try {
+    if (fs.existsSync(indexLogPath)) {
+      lista = JSON.parse(fs.readFileSync(indexLogPath, 'utf8'));
+    }
+  } catch (e) {}
+
+  const itensHtml = lista.length === 0
+    ? '<p style="color:#a3a3a3;">Nenhum post processado desde o último reinício do servidor.</p>'
+    : lista.map(item => `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px;background:#1e1e1e;border:1px solid #2a2a2a;border-radius:12px;margin-bottom:10px;">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <img src="${escaparHTML(item.imageUrl)}" style="width:54px;height:68px;object-fit:cover;border-radius:8px;" />
+            <div>
+              <div style="font-weight:700;font-size:14px;color:#fff;">${escaparHTML(item.titulo)}</div>
+              <div style="font-size:12px;color:#a3a3a3;margin-top:4px;">${escaparHTML(item.dataHora)} • <strong style="color:${item.status.startsWith('PUBLICADO') ? '#4ade80' : '#f87171'}">${escaparHTML(item.status)}</strong></div>
+            </div>
+          </div>
+          <a href="${escaparHTML(item.previewUrl)}" target="_blank" style="padding:8px 14px;background:#e30613;color:#fff;border-radius:8px;text-decoration:none;font-size:12px;font-weight:700;white-space:nowrap;">Abrir Preview</a>
+        </div>
+      `).join('');
+
+  res.send(`<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Previews - Central Goiano</title>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+</head>
+<body style="background:#0d0d0d;color:#fff;font-family:'Poppins',sans-serif;padding:24px 16px;display:flex;justify-content:center;">
+  <div style="width:100%;max-width:860px;">
+    <h2 style="margin-bottom:6px;">Central Goiano — Histórico de Previews</h2>
+    <p style="color:#a3a3a3;font-size:13px;margin-bottom:20px;">Visualização da arte, legenda e status de envio para o Instagram.</p>
+    ${itensHtml}
+  </div>
+</body>
+</html>`);
+});
 
 app.post('/gerar-card', (req, res) => {
   const { titulo, imagemUrl } = req.body;
