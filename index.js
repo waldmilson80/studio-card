@@ -25,7 +25,6 @@ async function processQueue() {
   }
 
   isProcessingQueue = false;
-  // Aguarda 3 segundos antes de processar o próximo card para evitar sobrecarga
   setTimeout(processQueue, 3000);
 }
 // ============================================================================
@@ -64,7 +63,6 @@ function limparTextoLixo(str) {
   let limpo = str
     .replace(/<!\[CDATA\[/gi, '')
     .replace(/\]\]>/gi, '')
-    // Junta capitular HTML antes de remover tags (ex: <span>P</span>ágina -> Página)
     .replace(/<span[^>]*>\s*([A-ZÀ-Ú])\s*<\/span>\s*([a-zà-ú])/gi, '$1$2')
     .replace(/<[^>]*>?/gm, ' ');
 
@@ -73,11 +71,8 @@ function limparTextoLixo(str) {
   limpo = limpo
     .replace(/\s+/g, ' ')
     .trim()
-    // Junta a primeira letra caso ainda venha separada (ex: "P ágina" -> "Página", "C omitê" -> "Comitê")
     .replace(/^([A-ZÀ-Ú])\s+([a-zà-ú])/g, '$1$2')
-    // Remove migalhas de pão como "Página Inicial Saúde", "Página Inicial Política", etc.
     .replace(/^Página Inicial\s+(?:Saúde|Política|Esportes|Cidades|Goiás|Economia|Brasil|Mundo|Segurança|Cultura|Geral|Notícias)?\s*/i, '')
-    // Remove blocos de navegação e menus capturados do Diário de Goiás e outros portais
     .replace(/Ir Para o Conteúdo[\s\S]*?(?:Whatsapp|Twitter|Facebook|Compartilhe)/gi, '')
     .replace(/Ir Para o Conteúdo[\s\S]*?Colunas e Blogs/gi, '')
     .replace(/\b(Aparecida de Goiânia|Eleições APURAÇÃO \d+|Apuração ao Vivo|Candidatos por Goiás\d*|Apuração 2º turno\d*|Votação por ci[a-z]*|Veja o resultado|Confira a apuração)\b/gi, '')
@@ -99,10 +94,12 @@ function gerarHashtagsDinamicas(titulo, texto) {
     { regex: /\bgoiandira\b/, tag: '#Goiandira' },
     { regex: /\bipameri\b/, tag: '#Ipameri' },
     { regex: /\bgoi[âa]nia\b/, tag: '#Goiania' },
+    { regex: /\b[áa]guas lindas\b/, tag: '#AguasLindas' },
+    { regex: /\bentorno\b|\bdistrito federal\b|\bceil[âa]ndia\b/, tag: '#EntornoDF' },
     { regex: /\bgoi[áa]s\b|\bdaniel vilela\b|\bcaiado\b/, tag: '#Goias' },
     { regex: /\bdiabetes\b|\bglicose\b|\bsa[úu]de\b|\bhospital\b|\bsus\b/, tag: '#Saude' },
     { regex: /\bviol[êe]ncia contra a mulher\b|\bmulher\b|\bfeminic[íi]dio\b/, tag: '#ProtecaoAMulher' },
-    { regex: /\bseguran[çc]a\b|\bpol[íi]cia\b|\bpm\b|\bcrime\b/, tag: '#SegurancaPublica' },
+    { regex: /\bhomic[íi]dio\b|\bseguran[çc]a\b|\bpol[íi]cia\b|\bpm\b|\bcrime\b|\bpreso\b/, tag: '#SegurancaPublica' },
     { regex: /\bvila nova\b|\bgoi[áa]s esporte\b|\batl[ée]tico\b|\bcrac\b|\bfutebol\b|\besporte/, tag: '#Esporte' },
     { regex: /\beduca[çc][ãa]o\b|\bescola\b|\buniversidade\b|\bufcat\b/, tag: '#Educacao' },
     { regex: /\beconomia\b|\bemprego\b|\bagroneg[óo]cio\b/, tag: '#Economia' },
@@ -116,7 +113,6 @@ function gerarHashtagsDinamicas(titulo, texto) {
     }
   }
 
-  // Se encontrou menos de 2 temáticas, extrai palavras-chave relevantes do título
   if (tags.length < 2) {
     const stopwords = new Set(['para', 'com', 'sem', 'sobre', 'entre', 'após', 'apos', 'pelo', 'pela', 'nos', 'nas', 'dos', 'das', 'que', 'uma', 'como', 'mais', 'terá', 'tera', 'será', 'sera', 'diz', 'afirma', 'anuncia', 'confira', 'veja', 'novo', 'nova']);
     const palavras = titulo
@@ -197,12 +193,12 @@ async function gerarLegendaGeminiOficial(tituloLimpo, textoCompletoMateria, apiK
     return "";
   }
 
+  // Modelos rápidos primeiro para evitar gasto de tokens em raciocínio longo
   const modelos = [
-    'gemini-3.8-flash',
     'gemini-3.5-flash-lite',
+    'gemini-3.8-flash',
     'gemini-3.6-flash',
-    'gemini-4-hydrogen',
-    'gemini-3.8-pro'
+    'gemini-4-hydrogen'
   ];
 
   let textoSemTituloDuplicado = textoCompletoMateria;
@@ -217,7 +213,7 @@ DIRETRIZES DE ESTILO E ESTRUTURA:
 2. NÃO utilize emojis.
 3. NÃO repita o título isolado na primeira linha; comece direto no primeiro parágrafo contextualizando a notícia.
 4. Escreva entre 4 e 5 parágrafos bem desenvolvidos e equilibrados (entre 900 e 1.400 caracteres no total do texto principal), com início, meio e conclusão completos — NUNCA corte o texto no meio e NUNCA use reticências ("...").
-5. Substitua [Hashtag1] e [Hashtag2] por duas hashtags reais e específicas sobre o tema/local da matéria (ex: #Saude #Diabetes ou #Goias #Seguranca).
+5. Substitua [Hashtag1] e [Hashtag2] por duas hashtags reais e específicas sobre o tema/local da matéria (ex: #Saude #Diabetes ou #Goias #SegurancaPublica).
 
 ESTRUTURA OBRIGATÓRIA DO RODAPÉ (coloque exatamente este bloco ao final):
 Para mais informações, acesse: www.centralgoiano.com.br
@@ -236,6 +232,15 @@ Conteúdo da Matéria: ${textoSemTituloDuplicado.substring(0, 4500)}`;
     try {
       const URL_API = `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent?key=${apiKeyGemini}`;
 
+      // Desativa o "thinking" interno nos modelos que suportam para não consumir os tokens da resposta
+      const genConfig = {
+        temperature: 0.2,
+        maxOutputTokens: 8192
+      };
+      if (!/lite/i.test(modelo)) {
+        genConfig.thinkingConfig = { thinkingBudget: 0 };
+      }
+
       const response = await fetch(URL_API, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -248,10 +253,7 @@ Conteúdo da Matéria: ${textoSemTituloDuplicado.substring(0, 4500)}`;
           contents: [{
             parts: [{ text: prompt }]
           }],
-          generationConfig: {
-            temperature: 0.2,
-            maxOutputTokens: 2048
-          }
+          generationConfig: genConfig
         })
       });
 
@@ -263,10 +265,21 @@ Conteúdo da Matéria: ${textoSemTituloDuplicado.substring(0, 4500)}`;
         continue;
       }
 
-      if (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) {
-        let textoBruto = data.candidates[0].content.parts[0].text;
+      const candidate = data.candidates && data.candidates[0];
+      if (candidate && candidate.content && candidate.content.parts) {
+        const finishReason = candidate.finishReason || "STOP";
+        let textoBruto = candidate.content.parts.map(p => p.text || "").join("");
         let resultado = extrairApenasLegenda(textoBruto);
-        if (resultado && resultado.length > 100) {
+
+        // Valida se a legenda veio completa (com o rodapé obrigatório) e não foi cortada no meio
+        const temRodapeCompleto = resultado.includes("www.centralgoiano.com.br") && resultado.includes("#CentralGoiano");
+
+        if (finishReason === "MAX_TOKENS" || !temRodapeCompleto) {
+          console.warn(`⚠️ Modelo ${modelo} cortou a resposta (finishReason: ${finishReason}, chars: ${resultado.length}). Tentando próximo modelo...`);
+          continue;
+        }
+
+        if (resultado && resultado.length > 250) {
           console.log(`✅ Legenda gerada com sucesso via Gemini (${modelo})! Tamanho: ${resultado.length} chars`);
           return resultado;
         }
@@ -379,8 +392,8 @@ async function processarCardEInstagramEmSegundoPlano(reqBody, protocol, host) {
     console.log("🤖 Gerando legenda com Gemini Oficial...");
     let legendaFinal = await gerarLegendaGeminiOficial(tituloLimpo, textoBaseMateria, API_KEY_GEMINI);
 
-    if (!legendaFinal || legendaFinal.length < 20) {
-      console.warn("⚠️ Usando fallback equilibrado porque o Gemini não retornou resposta válida.");
+    if (!legendaFinal || legendaFinal.length < 250) {
+      console.warn("⚠️ Usando fallback equilibrado porque o Gemini não retornou legenda completa.");
       legendaFinal = gerarFallbackEquilibrado(tituloLimpo, textoBaseMateria);
     }
 
@@ -430,13 +443,11 @@ app.post('/gerar-card', (req, res) => {
     });
   }
 
-  // Responde IMEDIATAMENTE ao Apps Script
   res.json({
     sucesso: true,
     mensagem: "Processamento enfileirado com sucesso."
   });
 
-  // Adiciona o pedido à fila de execução sequencial
   queue.push({
     body: req.body,
     protocol: req.protocol,
@@ -446,7 +457,6 @@ app.post('/gerar-card', (req, res) => {
   processQueue();
 });
 
-// Rota GET para o UptimeRobot manter o Render acordado
 app.get('/', (req, res) => {
   res.status(200).send("OK");
 });
