@@ -33,9 +33,22 @@ async function processQueue() {
 function limparTextoLixo(str) {
   if (!str) return "";
   let limpo = str
-    .replace(/<!\[CDATA\[/gi, '') .replace(/\]\]>/gi, '')
+    .replace(/<!\[CDATA\[/gi, '')
+    .replace(/\]\]>/gi, '')
     .replace(/<[^>]*>?/gm, ' ')
+    // Decodifica entidades HTML que escapam do RSS (ex: &#8211;)
+    .replace(/&#8211;|&ndash;/gi, '-')
+    .replace(/&#8212;|&mdash;/gi, '—')
+    .replace(/&#8220;|&#8221;|&quot;/gi, '"')
+    .replace(/&#8216;|&#8217;|&#39;/gi, "'")
+    .replace(/&amp;/gi, '&')
+    // Junta a primeira letra caso venha separada pela capitular (ex: "F esta" -> "Festa")
+    .replace(/^([A-ZÀ-Ú])\s+([a-zà-ú])/g, '$1$2')
+    // Remove blocos de navegação e menus capturados do Diário de Goiás e outros portais
+    .replace(/Ir Para o Conteúdo[\s\S]*?(?:Whatsapp|Twitter|Facebook|Compartilhe)/gi, '')
+    .replace(/Ir Para o Conteúdo[\s\S]*?Colunas e Blogs/gi, '')
     .replace(/\b(Aparecida de Goiânia|Eleições APURAÇÃO \d+|Apuração ao Vivo|Candidatos por Goiás\d*|Apuração 2º turno\d*|Votação por ci[a-z]*|Veja o resultado|Confira a apuração)\b/gi, '')
+    .replace(/\b(Assine|Entre|Adicione ao Google|Fontes Confiáveis|Siga O Antagonista nas redes|Foto:\s*[^.]+)\b/gi, '')
     .replace(/\s*[-|–—]\s*(G1|Jornal Opção|Diário de Goiás|Badiinho|Zap Catalão|Portal Catalão|Blog da Verdade|Diante do Fato|SD News|TV Sudeste|Metrópoles|Poder360|O Antagonista).*$/gi, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -64,49 +77,73 @@ function extrairApenasLegenda(textoBruto) {
   return limpo;
 }
 
+function gerarFallbackEquilibrado(tituloLimpo, textoBaseMateria) {
+  let textoSemTitulo = textoBaseMateria;
+  if (textoSemTitulo.toLowerCase().startsWith(tituloLimpo.toLowerCase())) {
+    textoSemTitulo = textoSemTitulo.slice(tituloLimpo.length).trim();
+  }
+
+  let sentencas = textoSemTitulo.match(/[^.!?]+[.!?]+["”']?/g) || [textoSemTitulo];
+  let paragrafos = [];
+  let atual = "";
+
+  for (let s of sentencas) {
+    let frase = s.trim();
+    if (frase.length < 25) continue;
+    if ((atual + " " + frase).length <= 320) {
+      atual = (atual + " " + frase).trim();
+    } else {
+      if (atual) paragrafos.push(atual);
+      atual = frase;
+    }
+    if (paragrafos.length >= 4) break;
+  }
+  if (atual && paragrafos.length < 4) paragrafos.push(atual);
+
+  let corpo = paragrafos.length > 0 ? paragrafos.join("\n\n") : tituloLimpo;
+
+  return `${corpo}\n\nPara mais informações, acesse: www.centralgoiano.com.br\n\nTem uma informação ou vídeo exclusivo? Envie para o Central Goiano pelo WhatsApp (64) 9 8179-1016.\n\n#CentralGoiano #Noticias`;
+}
+
 async function gerarLegendaGeminiOficial(tituloLimpo, textoCompletoMateria, apiKeyGemini) {
   if (!apiKeyGemini) {
     console.error("⚠️ ERRO: GEMINI_API_KEY não configurada no Render!");
     return "";
   }
 
-  let modelos = ['gemini-1.5-flash', 'gemini-1.5-pro'];
-  try {
-    const resModels = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKeyGemini}`);
-    if (resModels.ok) {
-      const dataModels = await resModels.json();
-      if (dataModels.models && Array.isArray(dataModels.models)) {
-        let disponiveis = dataModels.models
-          .filter(m => m.supportedGenerationMethods && m.supportedGenerationMethods.includes('generateContent'))
-          .map(m => m.name.replace('models/', ''))
-          // Alteração pontual: impede usar Nano Banana para gerar legendas.
-          .filter(name => !/nano-banana/i.test(name))
-          .sort((a, b) => b.localeCompare(a));
-        if (disponiveis.length > 0) modelos = disponiveis;
-      }
-    }
-  } catch (e) {}
+  const modelos = [
+    'gemini-3.8-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-4-hydrogen',
+    'gemini-3.6-flash'
+  ];
 
-  const prompt = `Escreva uma legenda em Português do Brasil com base estrita na matéria abaixo, sem inventar fatos.
+  let textoSemTituloDuplicado = textoCompletoMateria;
+  if (textoSemTituloDuplicado.toLowerCase().startsWith(tituloLimpo.toLowerCase())) {
+    textoSemTituloDuplicado = textoSemTituloDuplicado.slice(tituloLimpo.length).trim();
+  }
+
+  const prompt = `Reescreva a notícia abaixo como uma legenda completa e equilibrada para o Instagram do portal Central Goiano, com base estrita nos fatos da matéria, sem inventar informações e ignorando qualquer lixo de menu de site (como "Ir Para o Conteúdo", "Assine", "Foto:", "Colunas e Blogs", datas soltas ou nomes de redes sociais).
 
 DIRETRIZES DE ESTILO E ESTRUTURA:
 1. Tom estritamente jornalístico, formal, sóbrio e informativo.
 2. NÃO utilize emojis.
-3. Divida o texto principal em parágrafos menores, dinâmicos e bem distribuídos para facilitar a leitura rápida no Instagram.
-4. Adicione duas hashtags correspondentes ao tema específico da matéria logo após #Noticias.
+3. NÃO repita o título isolado na primeira linha; comece direto no primeiro parágrafo contextualizando a notícia.
+4. Escreva entre 4 e 5 parágrafos bem desenvolvidos e equilibrados (entre 900 e 1.400 caracteres no total do texto principal), com início, meio e conclusão completos — NUNCA corte o texto no meio e NUNCA use reticências ("...").
+5. Adicione duas hashtags correspondentes ao tema específico da matéria logo após #Noticias.
 
-ESTRUTURA OBRIGATÓRIA DO RODAPÉ (coloque exatamente este bloco ao final):
+ESTRUTURA OBRIGATÓRIA DO RODAPÉ (coloque exatamente este bloco ao final, sem alterar uma vírgula):
 Para mais informações, acesse: www.centralgoiano.com.br
 
 Tem uma informação ou vídeo exclusivo? Envie para o Central Goiano pelo WhatsApp (64) 9 8179-1016.
 
-#CentralGoiano #Noticias [hashtag1] [hashtag2]
+#CentralGoiano #Noticias #Hashtag1 #Hashtag2
 
 REGRA OBRIGATÓRIA DE SAÍDA:
 Coloque o texto final da legenda ESTRITAMENTE dentro das tags <legenda> e </legenda>. Não escreva nada fora delas.
 
 Título da Matéria: ${tituloLimpo}
-Conteúdo da Matéria: ${textoCompletoMateria.substring(0, 4000)}`;
+Conteúdo da Matéria: ${textoSemTituloDuplicado.substring(0, 4500)}`;
 
   for (const modelo of modelos) {
     try {
@@ -118,14 +155,14 @@ Conteúdo da Matéria: ${textoCompletoMateria.substring(0, 4000)}`;
         body: JSON.stringify({
           system_instruction: {
             parts: [{
-              text: "Você é um jornalista e editor do portal Central Goiano. Sua escrita é jornalística, dividida em parágrafos menores, sem emojis. Sua única saída deve ser a legenda contida estritamente entre <legenda> e </legenda>."
+              text: "Você é o editor-chefe do portal Central Goiano. Redija legendas jornalísticas completas, equilibradas, divididas em 4 a 5 parágrafos claros, sem emojis e sem reticências. Sua única saída deve estar entre <legenda> e </legenda>."
             }]
           },
           contents: [{
             parts: [{ text: prompt }]
           }],
           generationConfig: {
-            temperature: 0.1,
+            temperature: 0.2,
             maxOutputTokens: 2048
           }
         })
@@ -133,15 +170,22 @@ Conteúdo da Matéria: ${textoCompletoMateria.substring(0, 4000)}`;
 
       const data = await response.json();
 
+      if (!response.ok) {
+        console.error(`⚠️ Falha no modelo ${modelo} (Status ${response.status}):`, JSON.stringify(data.error || data));
+        continue;
+      }
+
       if (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) {
         let textoBruto = data.candidates[0].content.parts[0].text;
         let resultado = extrairApenasLegenda(textoBruto);
-        if (resultado && resultado.length > 20) {
-          console.log(`✅ Legenda gerada com sucesso via Gemini (${modelo})!`);
+        if (resultado && resultado.length > 100) {
+          console.log(`✅ Legenda gerada com sucesso via Gemini (${modelo})! Tamanho: ${resultado.length} chars`);
           return resultado;
         }
       }
-    } catch (err) {}
+    } catch (err) {
+      console.error(`❌ Erro de rede ao chamar ${modelo}:`, err.message);
+    }
   }
 
   return "";
@@ -247,7 +291,8 @@ async function processarCardEInstagramEmSegundoPlano(reqBody, protocol, host) {
     let legendaFinal = await gerarLegendaGeminiOficial(tituloLimpo, textoBaseMateria, API_KEY_GEMINI);
 
     if (!legendaFinal || legendaFinal.length < 20) {
-      legendaFinal = `${tituloLimpo}\n\n${textoBaseMateria.substring(0, 300)}...\n\nPara mais informações, acesse: www.centralgoiano.com.br\n\nTem uma informação ou vídeo exclusivo? Envie para o Central Goiano pelo WhatsApp (64) 9 8179-1016.\n\n#CentralGoiano #Noticias`;
+      console.warn("⚠️ Usando fallback equilibrado porque o Gemini não retornou resposta válida.");
+      legendaFinal = gerarFallbackEquilibrado(tituloLimpo, textoBaseMateria);
     }
 
     if (IG_ACCESS_TOKEN && IG_USER_ID) {
